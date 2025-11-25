@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pappu el Zancudillo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Fredoka One', cursive;
+            margin: 0;
+            overflow: hidden;
+            background-color: #2d3748; /* Dark asphalt base */
+            touch-action: none; 
+        }
+        canvas {
+            display: block;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+        .interactive {
+            pointer-events: auto;
+        }
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Canvas del Juego -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- UI Overlay -->
+    <div id="ui-layer">
+        
+        <!-- Pantalla de Inicio -->
+        <div id="startScreen" class="bg-white/95 p-8 rounded-2xl shadow-2xl text-center border-4 border-gray-600 interactive max-w-md mx-4">
+            <h1 class="text-4xl text-gray-800 mb-2">Pappu el<br>Zancudillo</h1>
+            <p class="text-gray-600 mb-6 text-lg">No dejes que Pappu se vaya a la shusha</p>
+            <div class="mb-6 flex justify-center space-x-4">
+                <div class="bg-gray-200 p-2 rounded-lg">
+                    <span class="text-3xl">🐶🦟</span>
+                    <p class="text-xs text-gray-500">Pappu</p>
+                </div>
+                <div class="text-2xl self-center text-red-500 font-bold">VS</div>
+                <div class="bg-blue-100 p-2 rounded-lg">
+                    <span class="text-3xl">🕸️</span>
+                    <p class="text-xs text-gray-500">Mosquitero</p>
+                </div>
+            </div>
+            <p class="text-sm text-gray-500 mb-4">Esquiva los mosquiteros en Calle Fundidores.</p>
+            <button onclick="startGame()" class="bg-blue-600 hover:bg-blue-700 text-white text-2xl py-3 px-8 rounded-full shadow-lg transform transition hover:scale-105 active:scale-95 animate-pulse">
+                ¡VOLAR!
+            </button>
+        </div>
+
+        <!-- Pantalla de Game Over -->
+        <div id="gameOverScreen" class="hidden bg-white/95 p-8 rounded-2xl shadow-2xl text-center border-4 border-red-600 interactive max-w-md mx-4">
+            <h1 class="text-4xl text-red-600 mb-2">¡ATRAPADA!</h1>
+            <p class="text-gray-600 mb-4">Un mosquitero te capturó.</p>
+            
+            <div class="text-5xl mb-2" id="finalScoreDisplay">0</div>
+            <p class="text-sm text-gray-400 mb-6">METROS RECORRIDOS</p>
+            
+            <div class="text-sm text-blue-500 mb-6 font-bold" id="highScoreDisplay">Récord: 0</div>
+
+            <!-- Botones de Acción -->
+            <div class="flex flex-col space-y-3 w-full">
+                <button onclick="startGame()" class="bg-gray-700 hover:bg-gray-800 text-white text-xl py-3 px-8 rounded-full shadow-lg transform transition hover:scale-105 active:scale-95 w-full">
+                    INTENTAR DE NUEVO
+                </button>
+                
+                <button onclick="goToMenu()" class="bg-blue-500 hover:bg-blue-600 text-white text-lg py-3 px-8 rounded-full shadow-md transform transition hover:scale-105 active:scale-95 w-full">
+                    MENÚ PRINCIPAL
+                </button>
+            </div>
+        </div>
+
+        <!-- HUD (Score) -->
+        <div id="hud" class="hidden absolute top-4 left-4 pointer-events-none">
+            <div class="bg-gray-800/80 backdrop-blur px-4 py-2 rounded-full border-2 border-yellow-400 shadow-md">
+                <span class="text-yellow-400 mr-2">DISTANCIA:</span>
+                <span id="scoreValue" class="text-2xl text-white">0</span>
+            </div>
+            <div class="mt-2 text-white/50 text-xs text-center font-mono">C. FUNDIDORES</div>
+        </div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // UI Elements
+    const startScreen = document.getElementById('startScreen');
+    const gameOverScreen = document.getElementById('gameOverScreen');
+    const hud = document.getElementById('hud');
+    const scoreValue = document.getElementById('scoreValue');
+    const finalScoreDisplay = document.getElementById('finalScoreDisplay');
+    const highScoreDisplay = document.getElementById('highScoreDisplay');
+
+    // Game State
+    let gameRunning = false;
+    let score = 0;
+    let highScore = localStorage.getItem('pappuHighScore') || 0;
+    let frames = 0;
+    let speedMultiplier = 1;
+
+    // Entidades
+    let player;
+    let enemies = [];
+    let roadMarkers = [];
+
+    // Setup Canvas Responsivo
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // Input Handling
+    const keys = {
+        ArrowUp: false,
+        ArrowDown: false,
+        ArrowLeft: false,
+        ArrowRight: false
+    };
+
+    const touchPos = { x: null, y: null, active: false };
+
+    window.addEventListener('keydown', (e) => {
+        if(keys.hasOwnProperty(e.code)) keys[e.code] = true;
+    });
+
+    window.addEventListener('keyup', (e) => {
+        if(keys.hasOwnProperty(e.code)) keys[e.code] = false;
+    });
+
+    // Mobile Touch Controls
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        touchPos.active = true;
+        touchPos.x = e.touches[0].clientX;
+        touchPos.y = e.touches[0].clientY;
+    }, {passive: false});
+
+    canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        touchPos.x = e.touches[0].clientX;
+        touchPos.y = e.touches[0].clientY;
+    }, {passive: false});
+
+    canvas.addEventListener('touchend', (e) => {
+        touchPos.active = false;
+    });
+
+    // Clases
+    class Player {
+        constructor() {
+            this.radius = 22; // Slightly bigger for Pappu
+            this.x = canvas.width / 2;
+            this.y = canvas.height - 100;
+            this.speed = 7;
+            this.angle = 0;
+            this.wingFrame = 0;
+        }
+
+        update() {
+            let dx = 0;
+            let dy = 0;
+
+            // Keyboard Movement
+            if (keys.ArrowLeft) dx = -this.speed;
+            if (keys.ArrowRight) dx = this.speed;
+            if (keys.ArrowUp) dy = -this.speed;
+            if (keys.ArrowDown) dy = this.speed;
+
+            // Touch Movement
+            if (touchPos.active) {
+                const distX = touchPos.x - this.x;
+                const distY = touchPos.y - this.y;
+                const distance = Math.sqrt(distX*distX + distY*distY);
+
+                if (distance > 5) {
+                    dx = (distX / distance) * this.speed;
+                    dy = (distY / distance) * this.speed;
+                }
+            }
+
+            this.x += dx;
+            this.y += dy;
+
+            // Boundaries
+            if (this.x < this.radius) this.x = this.radius;
+            if (this.x > canvas.width - this.radius) this.x = canvas.width - this.radius;
+            if (this.y < this.radius) this.y = this.radius;
+            if (this.y > canvas.height - this.radius) this.y = canvas.height - this.radius;
+
+            // Animation vars
+            this.angle = dx * 0.05; // Lean into turn
+            this.wingFrame += 0.8;
+        }
+
+        draw() {
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            ctx.rotate(this.angle);
+
+            // --- ZANCUDO WINGS (Behind) ---
+            ctx.fillStyle = 'rgba(200, 240, 255, 0.6)';
+            ctx.strokeStyle = 'rgba(150, 200, 255, 0.8)';
+            ctx.lineWidth = 1;
+            
+            // Rapid flapping
+            const flap = Math.sin(this.wingFrame) * 15;
+            
+            // Left Wing
+            ctx.beginPath();
+            ctx.ellipse(-20, -5, 25, 8 + (flap/4), Math.PI / 6 + (flap/100), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            
+            // Right Wing
+            ctx.beginPath();
+            ctx.ellipse(20, -5, 25, 8 + (flap/4), -Math.PI / 6 - (flap/100), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // --- SCHNAUZER HEAD (Pappu) ---
+            
+            // Ears (Floppy grey)
+            ctx.fillStyle = '#718096'; // Grey
+            ctx.beginPath();
+            ctx.moveTo(-15, -15);
+            ctx.lineTo(-25, 5); // Floppy down
+            ctx.lineTo(-5, -5);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(15, -15);
+            ctx.lineTo(25, 5); // Floppy down
+            ctx.lineTo(5, -5);
+            ctx.fill();
+
+            // Head shape
+            ctx.fillStyle = '#A0AEC0'; // Light Grey Schnauzer fur
+            ctx.beginPath();
+            ctx.arc(0, -5, 18, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Beard (The Schnauzer signature)
+            ctx.fillStyle = '#EDF2F7'; // White/Silver beard
+            ctx.beginPath();
+            ctx.moveTo(-12, 0);
+            ctx.lineTo(-5, 20); // Beard tip left
+            ctx.lineTo(5, 20);  // Beard tip right
+            ctx.lineTo(12, 0);
+            ctx.fill();
+            
+            // Snout/Mustache area
+            ctx.fillStyle = '#EDF2F7';
+            ctx.beginPath();
+            ctx.ellipse(0, 2, 12, 8, 0, 0, Math.PI*2);
+            ctx.fill();
+
+            // Nose
+            ctx.fillStyle = '#1A202C'; // Black
+            ctx.beginPath();
+            ctx.ellipse(0, -2, 5, 3, 0, 0, Math.PI*2);
+            ctx.fill();
+
+            // Eyes (Hidden under eyebrows usually, but visible here)
+            ctx.fillStyle = '#1A202C';
+            ctx.beginPath();
+            ctx.arc(-6, -8, 2.5, 0, Math.PI * 2);
+            ctx.arc(6, -8, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Eyebrows (Bushy)
+            ctx.fillStyle = '#EDF2F7';
+            ctx.beginPath();
+            ctx.ellipse(-6, -12, 4, 2, -0.2, 0, Math.PI*2);
+            ctx.ellipse(6, -12, 4, 2, 0.2, 0, Math.PI*2);
+            ctx.fill();
+
+            // Zancudo Legs (Tiny sticks hanging down)
+            ctx.strokeStyle = '#2D3748';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(-5, 20); ctx.lineTo(-8, 30);
+            ctx.moveTo(5, 20); ctx.lineTo(8, 30);
+            ctx.stroke();
+
+            ctx.restore();
+        }
+    }
+
+    class Mosquitero {
+        constructor() {
+            this.w = 60;
+            this.h = 60;
+            this.x = Math.random() * (canvas.width - this.w);
+            this.y = -70;
+            this.baseSpeed = Math.random() * 2 + 3;
+            this.rotation = Math.random() * Math.PI * 2;
+            this.rotSpeed = (Math.random() - 0.5) * 0.05;
+        }
+
+        update() {
+            this.y += this.baseSpeed * speedMultiplier;
+            this.rotation += this.rotSpeed;
+        }
+
+        draw() {
+            ctx.save();
+            ctx.translate(this.x + this.w/2, this.y + this.h/2);
+            ctx.rotate(this.rotation);
+
+            // Frame (Marco de aluminio/madera)
+            ctx.fillStyle = '#78350f'; // Wood/Dark frame
+            ctx.fillRect(-this.w/2, -this.h/2, this.w, this.h);
+            
+            // Inner Screen Area
+            ctx.fillStyle = 'rgba(200, 200, 200, 0.2)';
+            ctx.fillRect(-this.w/2 + 4, -this.h/2 + 4, this.w - 8, this.h - 8);
+
+            // Grid Pattern (La malla)
+            ctx.beginPath();
+            ctx.strokeStyle = '#4a5568'; // Grey mesh color
+            ctx.lineWidth = 1;
+            
+            const step = 8;
+            // Vertical lines
+            for(let i = -this.w/2 + 4; i < this.w/2 - 4; i+=step) {
+                ctx.moveTo(i, -this.h/2 + 4);
+                ctx.lineTo(i, this.h/2 - 4);
+            }
+            // Horizontal lines
+            for(let j = -this.h/2 + 4; j < this.h/2 - 4; j+=step) {
+                ctx.moveTo(-this.w/2 + 4, j);
+                ctx.lineTo(this.w/2 - 4, j);
+            }
+            ctx.stroke();
+
+            // Warning Triangle on the net (Optional "Danger" sign)
+            ctx.fillStyle = '#e53e3e';
+            ctx.beginPath();
+            ctx.arc(0, 0, 5, 0, Math.PI*2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+    }
+
+    // Road Markers for the "Fundidores" effect
+    class RoadMarker {
+        constructor(y) {
+            this.x = canvas.width / 2;
+            this.y = y;
+            this.w = 10;
+            this.h = 40;
+            this.speed = 4; // Road speed
+        }
+        
+        update() {
+            this.y += this.speed * speedMultiplier;
+            if (this.y > canvas.height) {
+                this.y = -50;
+            }
+        }
+        
+        draw() {
+            ctx.fillStyle = '#ECC94B'; // Yellow road paint
+            ctx.fillRect(this.x - this.w/2, this.y, this.w, this.h);
+        }
+    }
+
+    // Funciones del Juego
+
+    function init() {
+        player = new Player();
+        enemies = [];
+        roadMarkers = [];
+        score = 0;
+        speedMultiplier = 1;
+        frames = 0;
+        scoreValue.innerText = '0';
+
+        // Init road markers
+        for(let i=0; i<canvas.height; i+=100) {
+            roadMarkers.push(new RoadMarker(i));
+        }
+    }
+
+    function spawnEnemies() {
+        // Spawn rate based on difficulty
+        const spawnRate = Math.max(25, 70 - Math.floor(score / 50));
+        
+        if (frames % spawnRate === 0) {
+            enemies.push(new Mosquitero());
+        }
+    }
+
+    function checkCollisions() {
+        for (let i = 0; i < enemies.length; i++) {
+            let e = enemies[i];
+            
+            // Collision Logic
+            // Reducing hitbox slightly for fairness
+            let distX = Math.abs(player.x - (e.x + e.w/2));
+            let distY = Math.abs(player.y - (e.y + e.h/2));
+
+            if (distX < (e.w/2 + player.radius - 8) && distY < (e.h/2 + player.radius - 8)) {
+                endGame();
+            }
+        }
+    }
+
+    function drawBackground() {
+        // Calle Fundidores Effect
+        
+        // 1. Asphalt
+        ctx.fillStyle = '#4A5568'; // Dark Grey
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // 2. Sidewalks (Banquetas)
+        ctx.fillStyle = '#718096'; // Lighter Grey
+        ctx.fillRect(0, 0, 30, canvas.height); // Left sidewalk
+        ctx.fillRect(canvas.width - 30, 0, 30, canvas.height); // Right sidewalk
+        
+        // 3. Sidewalk borders
+        ctx.fillStyle = '#CBD5E0';
+        ctx.fillRect(30, 0, 5, canvas.height);
+        ctx.fillRect(canvas.width - 35, 0, 5, canvas.height);
+
+        // 4. Moving Road Markers
+        roadMarkers.forEach(m => {
+            if(gameRunning) m.update();
+            m.draw();
+        });
+    }
+
+    function update() {
+        if (!gameRunning) return;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawBackground();
+
+        player.update();
+        player.draw();
+
+        // Update Enemies
+        for (let i = enemies.length - 1; i >= 0; i--) {
+            enemies[i].update();
+            enemies[i].draw();
+
+            // Remove off-screen enemies
+            if (enemies[i].y > canvas.height + 50) {
+                enemies.splice(i, 1);
+                score += 10;
+                scoreValue.innerText = score;
+                
+                // Increase difficulty
+                if (score % 100 === 0) {
+                    speedMultiplier += 0.1;
+                }
+            }
+        }
+
+        spawnEnemies();
+        checkCollisions();
+        
+        frames++;
+        requestAnimationFrame(update);
+    }
+
+    function startGame() {
+        startScreen.classList.add('hidden');
+        gameOverScreen.classList.add('hidden');
+        hud.classList.remove('hidden');
+        gameRunning = true;
+        init();
+        update();
+    }
+
+    function goToMenu() {
+        gameOverScreen.classList.add('hidden');
+        hud.classList.add('hidden');
+        startScreen.classList.remove('hidden');
+        
+        // Limpiar para que se vea bonito de fondo
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawBackground();
+    }
+
+    function endGame() {
+        gameRunning = false;
+        
+        // Save High Score
+        if (score > highScore) {
+            highScore = score;
+            localStorage.setItem('pappuHighScore', highScore);
+        }
+
+        finalScoreDisplay.innerText = score;
+        highScoreDisplay.innerText = "Récord: " + highScore;
+
+        hud.classList.add('hidden');
+        gameOverScreen.classList.remove('hidden');
+    }
+
+    // Initial Render
+    drawBackground();
+
+</script>
+</body>
+</html>
